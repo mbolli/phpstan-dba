@@ -83,8 +83,11 @@ final class QueryReflection
                 'UPDATE',
                 'REPLACE',
             ], true)) {
-                // turn write queries into explain, so we don't need to execute a query which might modify data
-                $queryString = 'EXPLAIN ' . $queryString;
+                // turn write queries into explain, so we don't need to execute a query which might modify data.
+                // A prepared write query is never executed, see PdoPgSqlQueryReflector.
+                if (! self::getRuntimeConfiguration()->isPreparingPlaceholders()) {
+                    $queryString = 'EXPLAIN ' . $queryString;
+                }
             } elseif ('SELECT' !== $queryType) {
                 return null;
             }
@@ -574,10 +577,13 @@ final class QueryReflection
 
         ksort($parameters);
 
+        $number = 0;
         foreach ($parameters as $placeholderKey => $parameter) {
             $value = $parameter->simulatedValue;
 
-            if (\is_string($value)) {
+            if (self::getRuntimeConfiguration()->isPreparingPlaceholders()) {
+                $value = '$' . ++$number;
+            } elseif (\is_string($value)) {
                 // XXX escaping
                 $value = "'" . $value . "'";
             } elseif (null === $value) {
@@ -587,7 +593,7 @@ final class QueryReflection
             }
 
             if (\is_string($placeholderKey)) {
-                $queryString = (string) preg_replace('/' . $placeholderKey . '\\b/', $value, $queryString);
+                $queryString = (string) preg_replace_callback('/' . $placeholderKey . '\\b/', static fn () => $value, $queryString);
             } else {
                 $queryString = $replaceFirst($queryString, '?', $value);
             }

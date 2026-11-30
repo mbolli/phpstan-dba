@@ -149,13 +149,14 @@ final class QuerySimulation
         }
 
         // strip trailing OFFSET
-        $queryString = preg_replace('/(.*)OFFSET\s+["\']?\d+["\']?\s*$/i', '$1', $queryString);
+        $queryString = preg_replace('/(.*)OFFSET\s+(["\']?\d+["\']?|\$\d+)\s*$/i', '$1', $queryString);
 
         if (null === $queryString) {
             throw new ShouldNotHappenException('Could not strip trailing OFFSET from query');
         }
 
-        return preg_replace('/\s*LIMIT\s+["\']?\d+["\']?\s*(,\s*["\']?\d*["\']?)?\s*$/i', '', $queryString);
+        // a number, or a $n placeholder of a prepared statement, see RuntimeConfiguration::preparePlaceholders()
+        return preg_replace('/\s*LIMIT\s+(["\']?\d+["\']?|\$\d+)\s*(,\s*(["\']?\d*["\']?|\$\d+))?\s*$/i', '', $queryString);
     }
 
     /**
