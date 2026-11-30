@@ -6,6 +6,7 @@ namespace staabm\PHPStanDba\TypeMapping;
 
 use PHPStan\ShouldNotHappenException;
 use PHPStan\Type\BooleanType;
+use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\FloatType;
 use PHPStan\Type\IntegerType;
 use PHPStan\Type\MixedType;
@@ -21,9 +22,26 @@ final class PgsqlTypeMapper implements TypeMapper
 {
     private ?DbaApi $dbaApi;
 
-    public function __construct(?DbaApi $dbaApi)
+    /**
+     * @var array<string, non-empty-list<string>> the labels of each enum type, by type name
+     */
+    private array $enumTypes;
+
+    /**
+     * @param array<string, non-empty-list<string>> $enumTypes
+     */
+    public function __construct(?DbaApi $dbaApi, array $enumTypes = [])
     {
         $this->dbaApi = $dbaApi;
+        $this->enumTypes = $enumTypes;
+    }
+
+    /**
+     * @param non-empty-list<string> $labels
+     */
+    public function addEnumType(string $type, array $labels): void
+    {
+        $this->enumTypes[$type] = $labels;
     }
 
     public function mapToPHPStanType(string $type, array $flags, int $length): Type
@@ -115,7 +133,9 @@ final class PgsqlTypeMapper implements TypeMapper
                     $phpstanType = new StringType();
                     break;
                 default:
-                    $phpstanType = new MixedType();
+                    $phpstanType = \array_key_exists($type, $this->enumTypes)
+                        ? TypeCombinator::union(...array_map(static fn (string $label) => new ConstantStringType($label), $this->enumTypes[$type]))
+                        : new MixedType();
                     break;
             }
         }

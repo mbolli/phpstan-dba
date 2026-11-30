@@ -57,6 +57,8 @@ final class RuntimeConfiguration
 
     private bool $utilizeSqlAst = false;
 
+    private bool $nullStringParameters = false;
+
     /**
      * @var self::VALIDATION_MODE_*
      */
@@ -150,6 +152,19 @@ final class RuntimeConfiguration
     }
 
     /**
+     * Simulates a prepared-statement parameter of a non-constant string type as NULL instead of a date.
+     *
+     * A date only fits where the parameter is compared with a date column. PostgreSQL types an untyped NULL from its
+     * context, so `CAST(:ids AS int[])`, `:payload::jsonb` or `col = :name` all stay valid.
+     */
+    public function nullStringParameters(bool $enabled): self
+    {
+        $this->nullStringParameters = $enabled;
+
+        return $this;
+    }
+
+    /**
      * Set the mode by which to validate parameter types. Strict means that
      * database column types will be enforced exactly, whereas lax means that
      * a more generic type (e.g. int and string) are allowed.
@@ -213,6 +228,11 @@ final class RuntimeConfiguration
     public function isAnalyzingWriteQueries(): bool
     {
         return $this->writableQueries;
+    }
+
+    public function isNullingStringParameters(): bool
+    {
+        return $this->nullStringParameters;
     }
 
     public function isUtilizingSqlAst(): bool
