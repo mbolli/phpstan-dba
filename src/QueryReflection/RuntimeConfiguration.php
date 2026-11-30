@@ -59,6 +59,8 @@ final class RuntimeConfiguration
 
     private bool $nullStringParameters = false;
 
+    private bool $preparePlaceholders = false;
+
     /**
      * @var self::VALIDATION_MODE_*
      */
@@ -165,6 +167,19 @@ final class RuntimeConfiguration
     }
 
     /**
+     * Hands placeholders of prepared statements to the database as $1, $2, ... instead of simulating a value for each.
+     *
+     * The database then checks the statement the way it checks every prepared statement, without values, and infers
+     * the parameter types itself. Only the pdo-pgsql reflector supports it.
+     */
+    public function preparePlaceholders(bool $enabled): self
+    {
+        $this->preparePlaceholders = $enabled;
+
+        return $this;
+    }
+
+    /**
      * Set the mode by which to validate parameter types. Strict means that
      * database column types will be enforced exactly, whereas lax means that
      * a more generic type (e.g. int and string) are allowed.
@@ -233,6 +248,11 @@ final class RuntimeConfiguration
     public function isNullingStringParameters(): bool
     {
         return $this->nullStringParameters;
+    }
+
+    public function isPreparingPlaceholders(): bool
+    {
+        return $this->preparePlaceholders;
     }
 
     public function isUtilizingSqlAst(): bool

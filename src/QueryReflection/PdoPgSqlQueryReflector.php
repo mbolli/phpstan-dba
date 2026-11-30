@@ -13,7 +13,7 @@ use staabm\PHPStanDba\TypeMapping\TypeMapper;
 use function array_shift;
 
 /**
- * @phpstan-type PDOColumnMeta array{name: string, table?: string, native_type: string, len: int, flags: array<int, string>}
+ * @phpstan-type PDOColumnMeta array{name: string, table?: string, native_type: string, 'pgsql:oid'?: int, len: int, flags: array<int, string>}
  */
 final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 {
@@ -21,6 +21,8 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
      * @api
      */
     public const NAME = 'pdo-pgsql';
+
+    private const STATEMENT = 'phpstan_dba_stmt';
 
     /**
      * @var array<string, non-empty-list<string>|null> the labels of each user defined type seen so far, null when it is no enum
@@ -56,11 +58,17 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         GlobalTransaction::ensureStarted($this->pdo);
         $this->pdo->exec('SAVEPOINT phpstan_dba_sp');
         try {
-            $stmt = $this->pdo->query($simulatedQuery);
+            $stmt = QueryReflection::getRuntimeConfiguration()->isPreparingPlaceholders()
+                ? $this->prepareAndDescribe($simulatedQuery)
+                : $this->pdo->query($simulatedQuery);
             $this->pdo->exec('RELEASE SAVEPOINT phpstan_dba_sp');
         } catch (PDOException $e) {
             $this->pdo->exec('ROLLBACK TO SAVEPOINT phpstan_dba_sp');
             return $this->cache[$queryString] = $e;
+        }
+
+        if (null === $stmt) {
+            return $this->cache[$queryString] = [];
         }
 
         $this->cache[$queryString] = [];
@@ -81,7 +89,7 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
                 $columnMeta['name']
             );
 
-            $this->detectEnumType($columnMeta['native_type']);
+            $this->detectEnumType($columnMeta['native_type'], $columnMeta['pgsql:oid'] ?? 0);
 
             if ($this->typeMapper->isNumericCol($columnMeta['native_type']) && 'count' === $columnMeta['name']) {
                 $columnMeta['flags'][] = TypeMapper::FLAG_NOT_NULL;
@@ -95,15 +103,77 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         return $this->cache[$queryString];
     }
 
+    /**
+     * Prepares the statement with its $1, $2, ... placeholders, which is where PostgreSQL resolves every table, column
+     * and parameter type. A SELECT then runs with NULL for each parameter to read the columns of its result; it has
+     * LIMIT 0 and returns no rows. Any other statement only gets prepared, so nothing is written.
+     *
+     * @return \PDOStatement|null null for a statement that is only prepared
+     */
+    private function prepareAndDescribe(string $query): ?\PDOStatement
+    {
+        try {
+            $this->pdo->exec('PREPARE ' . self::STATEMENT . ' AS ' . $query);
+        } catch (PDOException $e) {
+            throw self::withoutPrepare($e);
+        }
+
+        try {
+            if ('SELECT' !== QueryReflection::getQueryType($query)) {
+                return null;
+            }
+
+            $stmt = $this->pdo->query("SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = '" . self::STATEMENT . "'");
+            $parameterCount = (int) $stmt->fetchColumn();
+            $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
+
+            return $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
+        } finally {
+            $this->pdo->exec('DEALLOCATE ' . self::STATEMENT);
+        }
+    }
+
+    /**
+     * PostgreSQL quotes the whole PREPARE in its error context. The message names the query alone, as without it.
+     */
+    private static function withoutPrepare(PDOException $e): PDOException
+    {
+        $prefix = 'PREPARE ' . self::STATEMENT . ' AS ';
+        $lines = explode("\n", $e->getMessage());
+        foreach ($lines as $i => $line) {
+            if (preg_match('/^(LINE \d+: )(\.\.\.)?/', $line, $match) !== 1) {
+                continue;
+            }
+            $excerpt = substr($line, \strlen($match[0]));
+            // a shortened excerpt starts within the prefix, so strip whatever part of it is left
+            for ($length = \strlen($prefix); $length >= 4; --$length) {
+                if (str_starts_with($excerpt, substr($prefix, -$length))) {
+                    $lines[$i] = $match[0] . substr($excerpt, $length);
+                    if (isset($lines[$i + 1]) && '^' === trim($lines[$i + 1])) {
+                        $lines[$i + 1] = (string) substr($lines[$i + 1], $length);
+                    }
+                    break;
+                }
+            }
+        }
+
+        $exception = new PDOException(implode("\n", $lines), 0, $e);
+        $exception->errorInfo = $e->errorInfo;
+        (new \ReflectionProperty(\Exception::class, 'code'))->setValue($exception, $e->getCode());
+
+        return $exception;
+    }
+
     public function setupDbaApi(?DbaApi $dbaApi): void
     {
         $this->typeMapper = new PgsqlTypeMapper($dbaApi, array_filter($this->enumTypes));
     }
 
     /**
-     * pdo_pgsql reports a column of an enum type with the name of that type, so the type mapper learns its labels here.
+     * pdo_pgsql reports a column of an enum type with the name and oid of that type, so the type mapper learns its labels
+     * here. The oid finds the type of this column even when another schema has a type of the same name.
      */
-    private function detectEnumType(string $type): void
+    private function detectEnumType(string $type, int $oid): void
     {
         if (\array_key_exists($type, $this->enumTypes)) {
             return;
@@ -111,10 +181,10 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 
         if (null === $this->enumStmt) {
             $this->enumStmt = $this->pdo->prepare(
-                'SELECT e.enumlabel FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid WHERE t.typname = ? ORDER BY e.enumsortorder'
+                'SELECT enumlabel FROM pg_enum WHERE enumtypid = ? ORDER BY enumsortorder'
             );
         }
-        $this->enumStmt->execute([$type]);
+        $this->enumStmt->execute([$oid]);
         /** @var list<string> $labels */
         $labels = $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
 
