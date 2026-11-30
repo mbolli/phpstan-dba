@@ -21,7 +21,7 @@ class TypemixPgsql
             assertType('string|null', $value['c_datetime']);
             assertType('string|null', $value['c_timestamp']);
             assertType('string|null', $value['c_text']);
-            assertType('mixed', $value['c_enum']);
+            assertType("'large'|'medium'|'small'", $value['c_enum']);
             assertType('int', $value['c_bit255']);
             assertType('int|null', $value['c_bit25']);
             assertType('int|null', $value['c_bit']);

@@ -22,6 +22,13 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
      */
     public const NAME = 'pdo-pgsql';
 
+    /**
+     * @var array<string, non-empty-list<string>|null> the labels of each user defined type seen so far, null when it is no enum
+     */
+    private array $enumTypes = [];
+
+    private ?\PDOStatement $enumStmt = null;
+
     public function __construct(PDO $pdo)
     {
         parent::__construct($pdo);
@@ -74,6 +81,8 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
                 $columnMeta['name']
             );
 
+            $this->detectEnumType($columnMeta['native_type']);
+
             if ($this->typeMapper->isNumericCol($columnMeta['native_type']) && 'count' === $columnMeta['name']) {
                 $columnMeta['flags'][] = TypeMapper::FLAG_NOT_NULL;
             }
@@ -88,7 +97,31 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 
     public function setupDbaApi(?DbaApi $dbaApi): void
     {
-        $this->typeMapper = new PgsqlTypeMapper($dbaApi);
+        $this->typeMapper = new PgsqlTypeMapper($dbaApi, array_filter($this->enumTypes));
+    }
+
+    /**
+     * pdo_pgsql reports a column of an enum type with the name of that type, so the type mapper learns its labels here.
+     */
+    private function detectEnumType(string $type): void
+    {
+        if (\array_key_exists($type, $this->enumTypes)) {
+            return;
+        }
+
+        if (null === $this->enumStmt) {
+            $this->enumStmt = $this->pdo->prepare(
+                'SELECT e.enumlabel FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid WHERE t.typname = ? ORDER BY e.enumsortorder'
+            );
+        }
+        $this->enumStmt->execute([$type]);
+        /** @var list<string> $labels */
+        $labels = $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
+
+        $this->enumTypes[$type] = [] === $labels ? null : $labels;
+        if ([] !== $labels && $this->typeMapper instanceof PgsqlTypeMapper) {
+            $this->typeMapper->addEnumType($type, $labels);
+        }
     }
 
     /**
