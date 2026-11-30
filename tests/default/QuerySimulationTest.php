@@ -10,6 +10,7 @@ use PHPStan\Type\IntegerType;
 use PHPStan\Type\NeverType;
 use PHPStan\Type\StringType;
 use PHPUnit\Framework\TestCase;
+use staabm\PHPStanDba\QueryReflection\QueryReflection;
 use staabm\PHPStanDba\QueryReflection\QuerySimulation;
 
 class QuerySimulationTest extends TestCase
@@ -43,6 +44,23 @@ class QuerySimulationTest extends TestCase
 
         $simulatedValue = QuerySimulation::simulateParamValueType($builder->getArray(), false);
         self::assertNotNull($simulatedValue);
+    }
+
+    public function testStringParameterIsADateByDefault()
+    {
+        self::assertSame(date('Y-m-d', 0), QuerySimulation::simulateParamValueType(new StringType(), true));
+    }
+
+    public function testStringParameterIsNullWhenConfigured()
+    {
+        $config = QueryReflection::getRuntimeConfiguration();
+        $config->nullStringParameters(true);
+        try {
+            self::assertNull(QuerySimulation::simulateParamValueType(new StringType(), true));
+            self::assertSame('1', QuerySimulation::simulateParamValueType(new IntegerType(), true));
+        } finally {
+            $config->nullStringParameters(false);
+        }
     }
 
     /**
