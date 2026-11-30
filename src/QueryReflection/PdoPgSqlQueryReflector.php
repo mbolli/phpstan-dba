@@ -13,7 +13,7 @@ use staabm\PHPStanDba\TypeMapping\TypeMapper;
 use function array_shift;
 
 /**
- * @phpstan-type PDOColumnMeta array{name: string, table?: string, native_type: string, len: int, flags: array<int, string>}
+ * @phpstan-type PDOColumnMeta array{name: string, table?: string, native_type: string, 'pgsql:oid'?: int, len: int, flags: array<int, string>}
  */
 final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 {
@@ -81,7 +81,7 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
                 $columnMeta['name']
             );
 
-            $this->detectEnumType($columnMeta['native_type']);
+            $this->detectEnumType($columnMeta['native_type'], $columnMeta['pgsql:oid'] ?? 0);
 
             if ($this->typeMapper->isNumericCol($columnMeta['native_type']) && 'count' === $columnMeta['name']) {
                 $columnMeta['flags'][] = TypeMapper::FLAG_NOT_NULL;
@@ -101,9 +101,10 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
     }
 
     /**
-     * pdo_pgsql reports a column of an enum type with the name of that type, so the type mapper learns its labels here.
+     * pdo_pgsql reports a column of an enum type with the name and oid of that type, so the type mapper learns its labels
+     * here. The oid finds the type of this column even when another schema has a type of the same name.
      */
-    private function detectEnumType(string $type): void
+    private function detectEnumType(string $type, int $oid): void
     {
         if (\array_key_exists($type, $this->enumTypes)) {
             return;
@@ -111,10 +112,10 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 
         if (null === $this->enumStmt) {
             $this->enumStmt = $this->pdo->prepare(
-                'SELECT e.enumlabel FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid WHERE t.typname = ? ORDER BY e.enumsortorder'
+                'SELECT enumlabel FROM pg_enum WHERE enumtypid = ? ORDER BY enumsortorder'
             );
         }
-        $this->enumStmt->execute([$type]);
+        $this->enumStmt->execute([$oid]);
         /** @var list<string> $labels */
         $labels = $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
 
