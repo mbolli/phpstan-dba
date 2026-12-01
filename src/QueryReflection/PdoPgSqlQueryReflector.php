@@ -146,17 +146,24 @@ PSQL
                 );
             }
 
-            if ('SELECT' !== QueryReflection::getQueryType($query)) {
-                return null;
+            $result = null;
+            if ('SELECT' === QueryReflection::getQueryType($query)) {
+                $parameterCount = \count($parameterTypes);
+                $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
+
+                $result = $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
             }
-
-            $parameterCount = \count($parameterTypes);
-            $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
-
-            return $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
-        } finally {
+        } catch (PDOException $e) {
+            // a failed EXECUTE aborts the transaction, and a prepared statement outlives the rollback, so it is
+            // deallocated after the rollback; otherwise every later PREPARE fails with "already exists"
+            $this->pdo->exec('ROLLBACK TO SAVEPOINT phpstan_dba_sp');
             $this->pdo->exec('DEALLOCATE ' . self::STATEMENT);
+            throw $e;
         }
+
+        $this->pdo->exec('DEALLOCATE ' . self::STATEMENT);
+
+        return $result;
     }
 
     /**
