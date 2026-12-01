@@ -45,7 +45,8 @@ final class QueryReflection
     private const UNNAMED_PATTERN = '\?';
 
     // see https://github.com/php/php-src/blob/01b3fc03c30c6cb85038250bb5640be3a09c6a32/ext/pdo/pdo_sql_parser.re#L48
-    private const NAMED_PATTERN = ':[a-zA-Z0-9_]+';
+    // not the second colon of a PostgreSQL ::type cast
+    private const NAMED_PATTERN = '(?<!:):[a-zA-Z0-9_]+';
 
     private const REGEX_UNNAMED_PLACEHOLDER = '{(["\'])((?:(?!\1)(?s:.))*\1)|(' . self::UNNAMED_PATTERN . ')}';
 
@@ -608,7 +609,7 @@ final class QueryReflection
             }
 
             if (\is_string($placeholderKey)) {
-                $queryString = (string) preg_replace_callback('/' . $placeholderKey . '\\b/', static fn () => $value, $queryString);
+                $queryString = (string) preg_replace_callback('/(?<!:)' . $placeholderKey . '\b/', static fn () => $value, $queryString);
             } else {
                 $queryString = $replaceFirst($queryString, '?', $value);
             }

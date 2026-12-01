@@ -75,6 +75,36 @@ class QuerySimulationTest extends TestCase
     }
 
     /**
+     * @dataProvider provideLockingClauses
+     */
+    public function testStripsLockingClauses(string $query)
+    {
+        self::assertSame('SELECT * FROM ada a WHERE adaid = 1', QuerySimulation::stripTrailers($query));
+    }
+
+    /**
+     * @return iterable<array{string}>
+     */
+    public function provideLockingClauses(): iterable
+    {
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR UPDATE'];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR SHARE NOWAIT'];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR NO KEY UPDATE SKIP LOCKED'];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR KEY SHARE'];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR UPDATE OF a SKIP LOCKED'];
+        yield ["SELECT * FROM ada a WHERE adaid = 1\n    FOR UPDATE OF a, b"];
+    }
+
+    public function testCastIsNoNamedPlaceholder()
+    {
+        $reflection = new QueryReflection();
+
+        self::assertSame([], $reflection->extractNamedPlaceholders('SELECT pg_try_advisory_lock(?, ?)::int'));
+        self::assertSame(2, $reflection->countPlaceholders('SELECT pg_try_advisory_lock(?, ?)::int'));
+        self::assertSame([':id'], array_values($reflection->extractNamedPlaceholders('SELECT adaid::text FROM ada WHERE adaid = :id::int')));
+    }
+
+    /**
      * @dataProvider provideQueriesWithComments
      */
     public function testStripComments(string $query, string $expectedQuery)
