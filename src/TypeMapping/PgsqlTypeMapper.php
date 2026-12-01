@@ -123,6 +123,7 @@ final class PgsqlTypeMapper implements TypeMapper
                 case 'JSON':
                 case 'JSONB':
                 case 'VARCHAR':
+                case 'BPCHAR':
                 case 'TEXT':
                     $phpstanType = new StringType();
                     break;
