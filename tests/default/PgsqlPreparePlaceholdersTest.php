@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace staabm\PHPStanDba\Tests;
 
 use PHPStan\Testing\TypeInferenceTestCase;
+use PHPStan\Type\VerbosityLevel;
 use staabm\PHPStanDba\QueryReflection\PdoPgSqlQueryReflector;
 use staabm\PHPStanDba\QueryReflection\QueryReflection;
+use staabm\PHPStanDba\QueryReflection\QueryReflector;
 use function getenv;
 
 class PgsqlPreparePlaceholdersTest extends TypeInferenceTestCase
@@ -70,6 +72,23 @@ class PgsqlPreparePlaceholdersTest extends TypeInferenceTestCase
         }
 
         self::assertNull($error);
+    }
+
+    public function testAFailedExecuteLeavesTheNextQueryReflectable(): void
+    {
+        $config = QueryReflection::getRuntimeConfiguration();
+        $config->preparePlaceholders(true);
+        try {
+            $reflection = new QueryReflection();
+            // prepares, but division by zero fails in EXECUTE
+            $reflection->validateQueryString('SELECT 1/0 AS x FROM ada WHERE adaid = $1');
+            $resultType = $reflection->getResultType('SELECT email FROM ada WHERE adaid = $1', QueryReflector::FETCH_TYPE_ASSOC);
+        } finally {
+            $config->preparePlaceholders(false);
+        }
+
+        self::assertNotNull($resultType);
+        self::assertSame('array{email: string}', $resultType->describe(VerbosityLevel::precise()));
     }
 
     public static function getAdditionalConfigFiles(): array

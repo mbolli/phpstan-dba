@@ -110,18 +110,25 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         }
 
         try {
-            if ('SELECT' !== QueryReflection::getQueryType($query)) {
-                return null;
+            $result = null;
+            if ('SELECT' === QueryReflection::getQueryType($query)) {
+                $stmt = $this->pdo->query("SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = '" . self::STATEMENT . "'");
+                $parameterCount = (int) $stmt->fetchColumn();
+                $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
+
+                $result = $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
             }
-
-            $stmt = $this->pdo->query("SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = '" . self::STATEMENT . "'");
-            $parameterCount = (int) $stmt->fetchColumn();
-            $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
-
-            return $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
-        } finally {
+        } catch (PDOException $e) {
+            // a failed EXECUTE aborts the transaction, and a prepared statement outlives the rollback, so it is
+            // deallocated after the rollback; otherwise every later PREPARE fails with "already exists"
+            $this->pdo->exec('ROLLBACK TO SAVEPOINT phpstan_dba_sp');
             $this->pdo->exec('DEALLOCATE ' . self::STATEMENT);
+            throw $e;
         }
+
+        $this->pdo->exec('DEALLOCATE ' . self::STATEMENT);
+
+        return $result;
     }
 
     /**
