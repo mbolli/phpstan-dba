@@ -18,13 +18,16 @@ final class TypeSerializer
     private ?TypeStringResolver $typeStringResolver = null;
 
     /**
-     * @param array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}> $records
-     * @return array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?array<string>>}>
+     * @param array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}> $records
+     * @return array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?array<string>>, parameters?: list<string>}>
      */
     public function serialize(array $records): array
     {
         // serialize types, see https://github.com/phpstan/phpstan/discussions/12046
         foreach ($records as &$record) {
+            if (array_key_exists('parameters', $record)) {
+                $record['parameters'] = array_map(fn (Type $type) => $this->getPhpdocPrinter()->print($type->toPhpDocNode()), $record['parameters']);
+            }
             if (! array_key_exists('result', $record)) {
                 continue;
             }
@@ -43,13 +46,16 @@ final class TypeSerializer
     }
 
     /**
-     * @param array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?array<string>>}> $records
-     * @return array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}>
+     * @param array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?array<string>>, parameters?: list<string>}> $records
+     * @return array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}>
      */
     public function unserialize(array $records): array
     {
         // serialize types, see https://github.com/phpstan/phpstan/discussions/12046
         foreach ($records as &$record) {
+            if (array_key_exists('parameters', $record)) {
+                $record['parameters'] = array_map(fn (string $type) => $this->getTypeStringResolver()->resolve($type), $record['parameters']);
+            }
             if (! array_key_exists('result', $record)) {
                 continue;
             }

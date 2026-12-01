@@ -7,7 +7,7 @@ namespace staabm\PHPStanDba\QueryReflection;
 use PHPStan\Type\Type;
 use staabm\PHPStanDba\Error;
 
-final class ReplayQueryReflector implements QueryReflector
+final class ReplayQueryReflector implements QueryReflector, ParameterTypeReflector
 {
     private ReflectionCache $reflectionCache;
 
@@ -32,6 +32,11 @@ final class ReplayQueryReflector implements QueryReflector
         }
 
         return $this->reflectionCache->getResultType($queryString, $fetchType);
+    }
+
+    public function getParameterTypes(string $queryString): ?array
+    {
+        return $this->reflectionCache->getParameterTypes($queryString);
     }
 
     public function setupDbaApi(?DbaApi $dbaApi): void

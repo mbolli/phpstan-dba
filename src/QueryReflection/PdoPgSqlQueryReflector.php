@@ -8,6 +8,7 @@ use Iterator;
 use PDO;
 use PDOException;
 use PHPStan\ShouldNotHappenException;
+use PHPStan\Type\Type;
 use staabm\PHPStanDba\TypeMapping\PgsqlTypeMapper;
 use staabm\PHPStanDba\TypeMapping\TypeMapper;
 use function array_shift;
@@ -15,7 +16,7 @@ use function array_shift;
 /**
  * @phpstan-type PDOColumnMeta array{name: string, table?: string, native_type: string, 'pgsql:oid'?: int, len: int, flags: array<int, string>}
  */
-final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
+final class PdoPgSqlQueryReflector extends BasePdoQueryReflector implements ParameterTypeReflector
 {
     /**
      * @api
@@ -30,6 +31,11 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
     private array $enumTypes = [];
 
     private ?\PDOStatement $enumStmt = null;
+
+    /**
+     * @var array<string, list<Type>> the accepted type of each parameter, for each query prepared so far
+     */
+    private array $parameterTypes = [];
 
     public function __construct(PDO $pdo)
     {
@@ -59,7 +65,7 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         $this->pdo->exec('SAVEPOINT phpstan_dba_sp');
         try {
             $stmt = QueryReflection::getRuntimeConfiguration()->isPreparingPlaceholders()
-                ? $this->prepareAndDescribe($simulatedQuery)
+                ? $this->prepareAndDescribe($simulatedQuery, $queryString)
                 : $this->pdo->query($simulatedQuery);
             $this->pdo->exec('RELEASE SAVEPOINT phpstan_dba_sp');
         } catch (PDOException $e) {
@@ -110,7 +116,7 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
      *
      * @return \PDOStatement|null null for a statement that is only prepared
      */
-    private function prepareAndDescribe(string $query): ?\PDOStatement
+    private function prepareAndDescribe(string $query, string $queryString): ?\PDOStatement
     {
         try {
             $this->pdo->exec('PREPARE ' . self::STATEMENT . ' AS ' . $query);
@@ -119,12 +125,32 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         }
 
         try {
+            /** @var list<array{oid: int, typname: string, typcategory: string}> $parameterTypes */
+            $parameterTypes = $this->pdo->query(
+                <<<'PSQL'
+                SELECT t.oid, t.typname, t.typcategory
+                FROM pg_prepared_statements p
+                CROSS JOIN LATERAL unnest(p.parameter_types) WITH ORDINALITY AS u(type, position)
+                JOIN pg_type t ON t.oid = u.type
+                WHERE p.name = 'phpstan_dba_stmt'
+                ORDER BY u.position
+PSQL
+            )->fetchAll(PDO::FETCH_ASSOC);
+
+            $this->parameterTypes[$queryString] = [];
+            foreach ($parameterTypes as $type) {
+                $this->parameterTypes[$queryString][] = PgsqlTypeMapper::mapParameterType(
+                    $type['typname'],
+                    $type['typcategory'],
+                    'E' === $type['typcategory'] ? $this->enumLabels($type['oid']) : []
+                );
+            }
+
             if ('SELECT' !== QueryReflection::getQueryType($query)) {
                 return null;
             }
 
-            $stmt = $this->pdo->query("SELECT cardinality(parameter_types) FROM pg_prepared_statements WHERE name = '" . self::STATEMENT . "'");
-            $parameterCount = (int) $stmt->fetchColumn();
+            $parameterCount = \count($parameterTypes);
             $arguments = 0 === $parameterCount ? '' : '(' . implode(', ', array_fill(0, $parameterCount, 'NULL')) . ')';
 
             return $this->pdo->query('EXECUTE ' . self::STATEMENT . $arguments);
@@ -179,19 +205,35 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
             return;
         }
 
+        $labels = $this->enumLabels($oid);
+
+        $this->enumTypes[$type] = [] === $labels ? null : $labels;
+        if ([] !== $labels && $this->typeMapper instanceof PgsqlTypeMapper) {
+            $this->typeMapper->addEnumType($type, $labels);
+        }
+    }
+
+    /**
+     * @return list<string> empty when the type is no enum
+     */
+    private function enumLabels(int $oid): array
+    {
         if (null === $this->enumStmt) {
             $this->enumStmt = $this->pdo->prepare(
                 'SELECT enumlabel FROM pg_enum WHERE enumtypid = ? ORDER BY enumsortorder'
             );
         }
         $this->enumStmt->execute([$oid]);
-        /** @var list<string> $labels */
-        $labels = $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
 
-        $this->enumTypes[$type] = [] === $labels ? null : $labels;
-        if ([] !== $labels && $this->typeMapper instanceof PgsqlTypeMapper) {
-            $this->typeMapper->addEnumType($type, $labels);
-        }
+        /** @var list<string> */
+        return $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    public function getParameterTypes(string $queryString): ?array
+    {
+        $this->simulateQuery($queryString);
+
+        return $this->parameterTypes[$queryString] ?? null;
     }
 
     /**

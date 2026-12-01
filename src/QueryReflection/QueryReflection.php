@@ -106,6 +106,21 @@ final class QueryReflection
     }
 
     /**
+     * The PHP values each $1, $2, ... parameter of a query accepts, as far as the reflector knows them.
+     *
+     * @return list<Type>|null
+     */
+    public function getParameterTypes(string $queryString): ?array
+    {
+        $reflector = self::reflector();
+        if (! self::getRuntimeConfiguration()->isPreparingPlaceholders() || ! $reflector instanceof ParameterTypeReflector) {
+            return null;
+        }
+
+        return $reflector->getParameterTypes(QuerySimulation::stripComments($queryString));
+    }
+
+    /**
      * @param QueryReflector::FETCH_TYPE* $fetchType
      */
     public function getResultType(string $queryString, int $fetchType): ?Type

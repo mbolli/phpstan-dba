@@ -13,11 +13,17 @@ use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\Type\Constant\ConstantArrayType;
+use PHPStan\Type\Constant\ConstantBooleanType;
 use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
+use PHPStan\Type\MixedType;
 use PHPStan\Type\ObjectType;
+use PHPStan\Type\Type;
+use PHPStan\Type\TypeCombinator;
+use PHPStan\Type\VerbosityLevel;
 use staabm\PHPStanDba\Extensions\DbSchemaResultCacheMetaExtension;
 use staabm\PHPStanDba\PdoReflection\PdoStatementReflection;
+use staabm\PHPStanDba\QueryReflection\Parameter;
 use staabm\PHPStanDba\QueryReflection\PlaceholderValidation;
 use staabm\PHPStanDba\QueryReflection\QueryReflection;
 use staabm\PHPStanDba\UnresolvableQueryException;
@@ -116,11 +122,20 @@ final class PdoStatementExecuteMethodRule implements Rule
 
             // prepare() sees the query without its values, so the query is validated here with the values given to execute()
             $syntaxErrors = [];
+            $typeErrors = [];
             foreach ($queryReflection->resolvePreparedQueryStrings($queryExpr, $parameterTypes, $scope) as $queryString) {
                 $queryError = $queryReflection->validateQueryString($queryString);
                 if (null !== $queryError) {
                     $error = $queryError->asRuleMessage();
                     $syntaxErrors[$error] = $error;
+                    continue;
+                }
+
+                $acceptedTypes = $queryReflection->getParameterTypes($queryString);
+                if (null !== $acceptedTypes) {
+                    foreach ($this->checkParameterTypes($acceptedTypes, $parameters, \count($methodCall->getArgs()) > 0) as $error) {
+                        $typeErrors[$error] = $error;
+                    }
                 }
             }
         } catch (UnresolvableQueryException $exception) {
@@ -136,7 +151,51 @@ final class PdoStatementExecuteMethodRule implements Rule
         foreach ($errors as $error) {
             $ruleErrors[] = RuleErrorBuilder::message($error)->identifier('dba.invalidPlaceholder')->line($methodCall->getStartLine())->build();
         }
+        foreach ($typeErrors as $error) {
+            $ruleErrors[] = RuleErrorBuilder::message($error)->identifier('dba.parameterType')->line($methodCall->getStartLine())->build();
+        }
 
         return $ruleErrors;
+    }
+
+    /**
+     * Matches each value to its $n parameter the way QueryReflection numbers them, in the order of their keys.
+     *
+     * @param list<Type> $acceptedTypes
+     * @param array<string|int, Parameter> $parameters
+     *
+     * @return iterable<string>
+     */
+    private function checkParameterTypes(array $acceptedTypes, array $parameters, bool $viaExecute): iterable
+    {
+        ksort($parameters);
+
+        $number = 0;
+        foreach ($parameters as $key => $parameter) {
+            $accepted = $acceptedTypes[$number++] ?? null;
+            $given = $parameter->type;
+            if (null === $accepted || $given instanceof MixedType) {
+                continue;
+            }
+
+            $false = new ConstantBooleanType(false);
+            $sentFalse = $viaExecute && ! $given->isSuperTypeOf($false)->no();
+            if ($sentFalse) {
+                // execute() binds every value as a string, and false as an empty one
+                $given = TypeCombinator::union(TypeCombinator::remove($given, $false), new ConstantStringType(''));
+            }
+
+            if ($accepted->isSuperTypeOf($given)->yes()) {
+                continue;
+            }
+
+            yield sprintf(
+                'Query expects %s to be %s, %s given.%s',
+                \is_string($key) ? $parameter->name : 'value #' . $number,
+                $accepted->describe(VerbosityLevel::precise()),
+                $parameter->type->describe(VerbosityLevel::precise()),
+                $sentFalse ? ' execute() sends false as an empty string.' : ''
+            );
+        }
     }
 }

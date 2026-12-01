@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace staabm\PHPStanDba\TypeMapping;
 
 use PHPStan\ShouldNotHappenException;
+use PHPStan\Type\Accessory\AccessoryNumericStringType;
 use PHPStan\Type\BooleanType;
+use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\FloatType;
 use PHPStan\Type\IntegerType;
+use PHPStan\Type\IntersectionType;
 use PHPStan\Type\MixedType;
 use PHPStan\Type\ObjectType;
 use PHPStan\Type\StringType;
 use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
+use PHPStan\Type\UnionType;
 use staabm\PHPStanDba\QueryReflection\DbaApi;
 use staabm\PHPStanDba\Types\PgsqlIntegerRanges;
 use function strtoupper;
@@ -145,6 +149,39 @@ final class PgsqlTypeMapper implements TypeMapper
         }
 
         return $phpstanType;
+    }
+
+    /**
+     * The PHP values a parameter of this type accepts. pdo_pgsql sends every value as text, so an integer type takes
+     * integers and numeric strings, and a text type also takes numbers.
+     *
+     * @param string $category pg_type.typcategory
+     * @param list<string> $enumLabels
+     */
+    public static function mapParameterType(string $type, string $category, array $enumLabels = []): Type
+    {
+        $numericString = new IntersectionType([new StringType(), new AccessoryNumericStringType()]);
+
+        if (\in_array($type, ['int2', 'int4', 'int8', 'oid'], true)) {
+            $accepted = new UnionType([new IntegerType(), $numericString]);
+        } elseif ('N' === $category) {
+            $accepted = new UnionType([new IntegerType(), new FloatType(), $numericString]);
+        } elseif ('B' === $category) {
+            $accepted = TypeCombinator::union(
+                new BooleanType(),
+                new ConstantIntegerType(0),
+                new ConstantIntegerType(1),
+                ...array_map(static fn (string $value) => new ConstantStringType($value), ['0', '1', 't', 'f', 'true', 'false'])
+            );
+        } elseif ('E' === $category && [] !== $enumLabels) {
+            $accepted = TypeCombinator::union(...array_map(static fn (string $label) => new ConstantStringType($label), $enumLabels));
+        } elseif ('S' === $category) {
+            $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType()]);
+        } else {
+            $accepted = new StringType();
+        }
+
+        return TypeCombinator::addNull($accepted);
     }
 
     public function isNumericCol(string $mysqlType): bool

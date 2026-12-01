@@ -19,12 +19,12 @@ final class ReflectionCache
     private string $cacheFile;
 
     /**
-     * @var array<string, array{error?: null|Error|Valid, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}>
+     * @var array<string, array{error?: null|Error|Valid, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}>
      */
     private array $records = [];
 
     /**
-     * @var array<string, array{error?: null|Error|Valid, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}>
+     * @var array<string, array{error?: null|Error|Valid, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}>
      */
     private array $changes = [];
 
@@ -100,7 +100,7 @@ final class ReflectionCache
     }
 
     /**
-     * @return array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}>
+     * @return array<string, array{error?: null|Valid|Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}>
      */
     private function lazyReadRecords()
     {
@@ -120,7 +120,7 @@ final class ReflectionCache
     }
 
     /**
-     * @return array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>}>|null
+     * @return array<string, array{error?: ?Error, result?: array<QueryReflector::FETCH_TYPE*, ?Type>, parameters?: list<Type>}>|null
      */
     private function readCachedRecords(bool $useReadLock): ?array
     {
@@ -192,11 +192,13 @@ final class ReflectionCache
             // freshly read the cache as it might have changed in the meantime
             $cachedRecords = $this->readCachedRecords(false);
 
-            // re-apply all changes to the current cache-state
+            // re-apply all changes to the current cache-state. A change only holds what was put in this run, so the
+            // whole record is taken from $this->records, which also holds what was read from the cache.
+            $changes = array_intersect_key($this->records, $this->changes);
             if (null === $cachedRecords) {
-                $newRecords = $this->changes;
+                $newRecords = $changes;
             } else {
-                $newRecords = array_merge($cachedRecords, $this->changes);
+                $newRecords = array_merge($cachedRecords, $changes);
             }
 
             // sort records to prevent unnecessary cache invalidation caused by different order of queries
@@ -385,6 +387,34 @@ final class ReflectionCache
             $this->cacheIsDirty = true;
         }
 
-        unset($this->records[$queryString]['error']);
+        if (($this->records[$queryString]['error'] ?? null) instanceof Error) {
+            unset($this->records[$queryString]['error']);
+        }
+    }
+
+    /**
+     * @return list<Type>|null
+     */
+    public function getParameterTypes(string $queryString): ?array
+    {
+        $records = $this->lazyReadRecords();
+
+        return $records[$queryString]['parameters'] ?? null;
+    }
+
+    /**
+     * @param list<Type> $parameterTypes
+     */
+    public function putParameterTypes(string $queryString, array $parameterTypes): void
+    {
+        $cached = $this->getParameterTypes($queryString);
+        if (null !== $cached && \count($cached) === \count($parameterTypes)
+            && [] === array_filter($parameterTypes, static fn (Type $type, int $i) => ! $type->equals($cached[$i]), ARRAY_FILTER_USE_BOTH)
+        ) {
+            return;
+        }
+
+        $this->changes[$queryString]['parameters'] = $this->records[$queryString]['parameters'] = $parameterTypes;
+        $this->cacheIsDirty = true;
     }
 }
