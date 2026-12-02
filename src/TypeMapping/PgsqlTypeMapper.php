@@ -176,10 +176,10 @@ final class PgsqlTypeMapper implements TypeMapper
         } elseif ('E' === $category && [] !== $enumLabels) {
             $accepted = TypeCombinator::union(...array_map(static fn (string $label) => new ConstantStringType($label), $enumLabels));
         } elseif ('S' === $category || \in_array($type, ['json', 'jsonb'], true)) {
-            // pdo_pgsql sends true as '1' and false as ''
-            $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType(), new BooleanType()]);
+            // pdo_pgsql sends true as '1' and false as '', and an object as its __toString()
+            $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType(), new BooleanType(), new ObjectType(\Stringable::class)]);
         } else {
-            $accepted = new StringType();
+            $accepted = new UnionType([new StringType(), new ObjectType(\Stringable::class)]);
         }
 
         return TypeCombinator::addNull($accepted);
