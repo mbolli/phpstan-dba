@@ -34,7 +34,7 @@ class Foo
      * @param 'small'|'large' $size
      * @param numeric-string $id
      */
-    public function fine(PDO $pdo, int $int, string $id, ?int $nullable, string $email, string $size)
+    public function fine(PDO $pdo, int $int, string $id, ?int $nullable, string $email, string $size, bool $flag)
     {
         $stmt = $pdo->prepare('SELECT adaid FROM ada WHERE adaid = :id AND gesperrt = :locked AND email = :email');
         $stmt->execute(['id' => $id, 'locked' => $nullable, 'email' => $email]);
@@ -45,6 +45,9 @@ class Foo
         $stmt = $pdo->prepare('SELECT pid FROM typemix WHERE c_boolean = ?');
         $stmt->bindValue(1, false, PDO::PARAM_BOOL);
         $stmt->execute();
+
+        $stmt = $pdo->prepare('SELECT pid FROM typemix WHERE c_text = :text');
+        $stmt->execute(['text' => $flag]);
 
         $stmt = $pdo->prepare('SELECT adaid FROM ada WHERE adaid = ANY(:ids)');
         $stmt->execute(['ids' => '{1,2}']);
