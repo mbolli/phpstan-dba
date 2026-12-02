@@ -56,6 +56,8 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
             return $this->cache[$queryString] = $e;
         }
 
+        $outerJoinedTables = self::outerJoinedTables($simulatedQuery);
+
         $this->cache[$queryString] = [];
         $columnCount = $stmt->columnCount();
         $columnIndex = 0;
@@ -74,6 +76,10 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
                 $columnMeta['name']
             );
 
+            if ('' !== $table && (null === $outerJoinedTables || \in_array($table, $outerJoinedTables, true))) {
+                $columnMeta['flags'] = array_values(array_diff($columnMeta['flags'], [TypeMapper::FLAG_NOT_NULL]));
+            }
+
             if ($this->typeMapper->isNumericCol($columnMeta['native_type']) && 'count' === $columnMeta['name']) {
                 $columnMeta['flags'][] = TypeMapper::FLAG_NOT_NULL;
             }
@@ -84,6 +90,77 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         }
 
         return $this->cache[$queryString];
+    }
+
+    /**
+     * PostgreSQL does not report whether a result column can be NULL, and a NOT NULL column of the table on the outer
+     * side of a join is NULL where no row matched. A joined subquery or CTE counts every word in its text as a table, and
+     * a RIGHT or FULL JOIN every table, so an unclear case loses NOT NULL instead of keeping it wrongly.
+     *
+     * @return list<string>|null the tables whose columns can be NULL through an outer join, null for every table
+     */
+    private static function outerJoinedTables(string $query): ?array
+    {
+        if (1 === preg_match('/\b(?:RIGHT|FULL)\s+(?:OUTER\s+)?JOIN\b/i', $query)) {
+            return null;
+        }
+
+        $identifier = '(?:"[^"]+"|\w+)';
+        $ctes = [];
+        preg_match_all('/(' . $identifier . ')\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/i', $query, $matches, \PREG_SET_ORDER | \PREG_OFFSET_CAPTURE);
+        foreach ($matches as $match) {
+            $ctes[self::tableName($match[1][0])] = self::parenthesized($query, $match[0][1] + \strlen($match[0][0]) - 1);
+        }
+
+        $tables = [];
+        preg_match_all('/\bLEFT\s+(?:OUTER\s+)?JOIN\s+(?:LATERAL\s+|ONLY\s+)?(\(|' . $identifier . '(?:\.' . $identifier . ')?)/i', $query, $matches, \PREG_SET_ORDER | \PREG_OFFSET_CAPTURE);
+        foreach ($matches as $match) {
+            if ('(' === $match[1][0]) {
+                $tables = array_merge($tables, self::words(self::parenthesized($query, $match[1][1])));
+                continue;
+            }
+
+            $parts = explode('.', $match[1][0]);
+            $table = self::tableName(end($parts));
+            $tables[] = $table;
+            if (\array_key_exists($table, $ctes)) {
+                $tables = array_merge($tables, self::words($ctes[$table]));
+            }
+        }
+
+        return array_values(array_unique($tables));
+    }
+
+    /**
+     * @return string the text between the parenthesis at $open and the one that closes it
+     */
+    private static function parenthesized(string $query, int $open): string
+    {
+        $depth = 0;
+        for ($i = $open, $length = \strlen($query); $i < $length; ++$i) {
+            if ('(' === $query[$i]) {
+                ++$depth;
+            } elseif (')' === $query[$i] && 0 === --$depth) {
+                return substr($query, $open + 1, $i - $open - 1);
+            }
+        }
+
+        return substr($query, $open + 1);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function words(string $text): array
+    {
+        preg_match_all('/"[^"]+"|\w+/', $text, $matches);
+
+        return array_map([self::class, 'tableName'], $matches[0]);
+    }
+
+    private static function tableName(string $identifier): string
+    {
+        return '"' === $identifier[0] ? trim($identifier, '"') : strtolower($identifier);
     }
 
     public function setupDbaApi(?DbaApi $dbaApi): void
