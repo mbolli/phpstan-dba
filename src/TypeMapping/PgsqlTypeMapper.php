@@ -176,7 +176,8 @@ final class PgsqlTypeMapper implements TypeMapper
         } elseif ('E' === $category && [] !== $enumLabels) {
             $accepted = TypeCombinator::union(...array_map(static fn (string $label) => new ConstantStringType($label), $enumLabels));
         } elseif ('S' === $category) {
-            $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType()]);
+            // pdo_pgsql sends true as '1' and false as ''
+            $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType(), new BooleanType()]);
         } else {
             $accepted = new StringType();
         }
