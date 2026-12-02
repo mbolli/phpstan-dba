@@ -17,6 +17,7 @@ use PHPStan\Rules\IdentifierRuleError;
 use PHPStan\Rules\Rule;
 use PHPStan\Rules\RuleErrorBuilder;
 use PHPStan\ShouldNotHappenException;
+use PHPStan\Type\FloatType;
 use PHPStan\Type\IntegerRangeType;
 use PHPStan\Type\IntegerType;
 use PHPStan\Type\ObjectType;
@@ -248,6 +249,11 @@ final class DoctrineKeyValueStyleRule implements Rule
         if ($columnType->isFloat()->yes()) {
             // Float column should also accept integer values
             $columnType = TypeCombinator::union(new IntegerType(), $columnType);
+        }
+
+        if (TypeCombinator::removeNull($columnType)->isNumericString()->yes()) {
+            // a numeric column, which pdo_pgsql reads as a string, also accepts integer and float values
+            $columnType = TypeCombinator::union(new IntegerType(), new FloatType(), $columnType);
         }
 
         return $columnType;

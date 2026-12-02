@@ -34,6 +34,7 @@ class DbaInferenceTest extends TypeInferenceTestCase
 
         if ('pdo-pgsql' === getenv('DBA_REFLECTOR')) {
             yield from $this->gatherAssertTypes(__DIR__ . '/data/pdo-pgsql.php');
+            yield from $this->gatherAssertTypes(__DIR__ . '/data/pdo-pgsql-floats-' . (\PHP_VERSION_ID >= 80400 ? 'php84' : 'php83') . '.php');
             yield from $this->gatherAssertTypes(__DIR__ . '/data/typemix-pgsql.php');
         } else {
             yield from $this->gatherAssertTypes(__DIR__ . '/data/pdo-mysql.php');
