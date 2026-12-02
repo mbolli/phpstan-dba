@@ -51,7 +51,7 @@ class PgsqlParameterTypesRuleTest extends RuleTestCase
             ['Query expects :id to be int|numeric-string|null, string given.', 15],
             ['Query expects value #1 to be int|numeric-string|null, float given.', 18],
             ["Query expects :flag to be 0|1|'0'|'1'|'f'|'false'|'t'|'true'|bool|null, bool given. execute() sends false as an empty string.", 21],
-            ['Query expects :date to be string|null, DateTimeImmutable given.', 24],
+            ['Query expects :date to be string|Stringable|null, DateTimeImmutable given.', 24],
             ["Query expects :size to be 'large'|'medium'|'small'|null, 'huge'|'medium'|'small' given.", 27],
             ["Query expects :ada to be int|numeric-string|null, 'none' given.", 30],
         ]);
