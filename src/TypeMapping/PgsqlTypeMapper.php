@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace staabm\PHPStanDba\TypeMapping;
 
+use PHPStan\Php\PhpVersion;
 use PHPStan\ShouldNotHappenException;
 use PHPStan\Type\Accessory\AccessoryNumericStringType;
 use PHPStan\Type\BooleanType;
@@ -19,6 +20,7 @@ use PHPStan\Type\Type;
 use PHPStan\Type\TypeCombinator;
 use PHPStan\Type\UnionType;
 use staabm\PHPStanDba\QueryReflection\DbaApi;
+use staabm\PHPStanDba\QueryReflection\DIContainerBridge;
 use staabm\PHPStanDba\Types\PgsqlIntegerRanges;
 use function strtoupper;
 
@@ -103,9 +105,16 @@ final class PgsqlTypeMapper implements TypeMapper
             }
         }
 
-        // floats are detected as numerics in mysqli
-        if (\in_array(strtoupper($type), ['DECIMAL', 'NUMERIC', 'REAL', 'DOUBLE PRECISION', 'FLOAT8'], true)) {
-            $phpstanType = new FloatType();
+        // pdo_pgsql returns numeric as a string, which keeps its precision
+        if (\in_array(strtoupper($type), ['DECIMAL', 'NUMERIC'], true)) {
+            $phpstanType = new IntersectionType([new StringType(), new AccessoryNumericStringType()]);
+        }
+
+        // pdo_pgsql returns float4 and float8 as float since PHP 8.4, as a string before
+        if (\in_array(strtoupper($type), ['REAL', 'DOUBLE PRECISION', 'FLOAT4', 'FLOAT8'], true)) {
+            $phpstanType = self::phpVersionId() >= 80400
+                ? new FloatType()
+                : new IntersectionType([new StringType(), new AccessoryNumericStringType()]);
         }
 
         // fallbacks
@@ -184,6 +193,15 @@ final class PgsqlTypeMapper implements TypeMapper
         }
 
         return TypeCombinator::addNull($accepted);
+    }
+
+    private static function phpVersionId(): int
+    {
+        if (! DIContainerBridge::isAvailable()) {
+            return \PHP_VERSION_ID;
+        }
+
+        return DIContainerBridge::getByType(PhpVersion::class)->getVersionId();
     }
 
     public function isNumericCol(string $mysqlType): bool

@@ -140,4 +140,9 @@ class Foo
     {
         $conn->assembleOneArray('typemix', ['c_float' => $value]);
     }
+
+    public function noErrorWithFloatValueForFloatColumn(Connection $conn, float $value)
+    {
+        $conn->assembleOneArray('typemix', ['c_float' => $value]);
+    }
 }

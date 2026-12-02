@@ -28,7 +28,6 @@ class TypemixPgsql
             assertType('int<-2147483648, 2147483647>', $value['c_int']);
             assertType('int<-32768, 32767>', $value['c_smallint']);
             assertType('int', $value['c_bigint']);
-            assertType('float', $value['c_float']);
             assertType('bool', $value['c_boolean']);
             assertType('string', $value['c_json']);
             assertType('string|null', $value['c_json_nullable']);
