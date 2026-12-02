@@ -93,6 +93,8 @@ class QuerySimulationTest extends TestCase
         yield ['SELECT * FROM ada a WHERE adaid = 1 FOR KEY SHARE'];
         yield ['SELECT * FROM ada a WHERE adaid = 1 FOR UPDATE OF a SKIP LOCKED'];
         yield ["SELECT * FROM ada a WHERE adaid = 1\n    FOR UPDATE OF a, b"];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR UPDATE OF public.ada NOWAIT'];
+        yield ['SELECT * FROM ada a WHERE adaid = 1 FOR SHARE OF "A", public."Other Table"'];
     }
 
     public function testCastIsNoNamedPlaceholder()
