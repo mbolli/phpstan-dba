@@ -19,6 +19,13 @@ ALTER TABLE ak
     ADD PRIMARY KEY (akid);
 
 CREATE TYPE some_enum AS ENUM ('small','medium','large');
+
+-- an enum of the same name in another schema
+CREATE SCHEMA other;
+CREATE TYPE other.some_enum AS ENUM ('tiny');
+CREATE TABLE other.sized (
+    c_enum other.some_enum NOT NULL
+);
 CREATE TABLE typemix (
     pid SERIAL,
     c_varchar5 varchar(5) NOT NULL,
