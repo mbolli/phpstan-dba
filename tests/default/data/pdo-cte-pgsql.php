@@ -17,6 +17,17 @@ class Foo
         }
     }
 
+    public function materializedCte(PDO $pdo)
+    {
+        $query = 'WITH counts AS MATERIALIZED (SELECT gesperrt, COUNT(*) AS total FROM ada GROUP BY gesperrt), '
+            .'emails AS NOT MATERIALIZED (SELECT email FROM ada) '
+            .'SELECT gesperrt, total FROM counts';
+        $stmt = $pdo->query($query, PDO::FETCH_ASSOC);
+        foreach ($stmt as $row) {
+            assertType('array{gesperrt: int<-2147483648, 2147483647>, total: int|null}', $row);
+        }
+    }
+
     public function recursiveCte(PDO $pdo)
     {
         $query = 'WITH RECURSIVE cnt(n) AS ('
