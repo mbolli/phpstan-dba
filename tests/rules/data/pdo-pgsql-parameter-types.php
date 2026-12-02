@@ -49,6 +49,9 @@ class Foo
         $stmt = $pdo->prepare('SELECT pid FROM typemix WHERE c_text = :text');
         $stmt->execute(['text' => $flag]);
 
+        $stmt = $pdo->prepare('SELECT pid FROM typemix WHERE c_jsonb = CAST(:payload AS jsonb)');
+        $stmt->execute(['payload' => $int]);
+
         $stmt = $pdo->prepare('SELECT adaid FROM ada WHERE adaid = ANY(:ids)');
         $stmt->execute(['ids' => '{1,2}']);
     }
