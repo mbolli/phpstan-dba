@@ -12,6 +12,7 @@ use PHPStan\Type\Constant\ConstantArrayTypeBuilder;
 use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\Type;
+use staabm\PHPStanDba\DbaException;
 use staabm\PHPStanDba\Error;
 use staabm\PHPStanDba\TypeMapping\MysqliTypeMapper;
 
@@ -138,6 +139,11 @@ final class MysqliQueryReflector implements QueryReflector, RecordingReflector
      */
     private function simulateQuery(string $queryString)
     {
+        if (QueryReflection::getRuntimeConfiguration()->isPreparingPlaceholders()) {
+            // QueryReflection skips the EXPLAIN in this mode, so a write query would run, rolled back only on InnoDB
+            throw new DbaException('preparePlaceholders() needs the pdo-pgsql reflector');
+        }
+
         if (\array_key_exists($queryString, $this->cache)) {
             return $this->cache[$queryString];
         }

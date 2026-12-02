@@ -8,6 +8,7 @@ use Iterator;
 use PDO;
 use PDOException;
 use PHPStan\ShouldNotHappenException;
+use staabm\PHPStanDba\DbaException;
 use staabm\PHPStanDba\TypeMapping\MysqlTypeMapper;
 use staabm\PHPStanDba\TypeMapping\TypeMapper;
 
@@ -35,6 +36,11 @@ class PdoMysqlQueryReflector extends BasePdoQueryReflector
      */
     protected function simulateQuery(string $queryString)
     {
+        if (QueryReflection::getRuntimeConfiguration()->isPreparingPlaceholders()) {
+            // QueryReflection skips the EXPLAIN in this mode, so a write query would run, rolled back only on InnoDB
+            throw new DbaException('preparePlaceholders() needs the pdo-pgsql reflector');
+        }
+
         if (\array_key_exists($queryString, $this->cache)) {
             return $this->cache[$queryString];
         }
