@@ -28,6 +28,30 @@ abstract class BasePdoQueryReflector implements QueryReflector, RecordingReflect
 
     private const PSQL_UNDEFINED_TABLE = '42P01';
 
+    /**
+     * PostgreSQL errors that come from the query itself while it is parsed and planned, not from data or permissions.
+     */
+    private const PSQL_QUERY_ERRORS = [
+        '42701', // duplicate_column
+        '42702', // ambiguous_column
+        '42704', // undefined_object
+        '42712', // duplicate_alias
+        '42725', // ambiguous_function
+        '42803', // grouping_error
+        '42804', // datatype_mismatch
+        '42809', // wrong_object_type
+        '42846', // cannot_coerce
+        '42883', // undefined_function
+        '428C9', // generated_always
+        '42P02', // undefined_parameter
+        '42P08', // ambiguous_parameter
+        '42P09', // ambiguous_alias
+        '42P10', // invalid_column_reference
+        '42P18', // indeterminate_datatype
+        '42P19', // invalid_recursion
+        '42P20', // windowing_error
+    ];
+
     private const MYSQL_SYNTAX_ERROR_CODE = '42000';
 
     private const MYSQL_UNKNOWN_COLUMN_IN_FIELDLIST = '42S22';
@@ -93,7 +117,7 @@ abstract class BasePdoQueryReflector implements QueryReflector, RecordingReflect
         }
 
         $e = $result;
-        if (\in_array($e->getCode(), self::PDO_ERROR_CODES, true)) {
+        if (\in_array($e->getCode(), self::PDO_ERROR_CODES, true) || \in_array($e->getCode(), self::PSQL_QUERY_ERRORS, true)) {
             if (
                 \in_array($e->getCode(), self::PDO_SYNTAX_ERROR_CODES, true)
                 && QueryReflection::getRuntimeConfiguration()->isDebugEnabled()
