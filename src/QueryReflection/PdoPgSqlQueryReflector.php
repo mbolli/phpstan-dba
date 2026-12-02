@@ -23,7 +23,12 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
     public const NAME = 'pdo-pgsql';
 
     /**
-     * @var array<string, non-empty-list<string>|null> the labels of each user defined type seen so far, null when it is no enum
+     * @var array<int, true> the oid of each column type seen so far
+     */
+    private array $seenTypes = [];
+
+    /**
+     * @var array<string, non-empty-list<string>> the labels of each enum type by name, merged for same-named enums of different schemas
      */
     private array $enumTypes = [];
 
@@ -97,18 +102,19 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
 
     public function setupDbaApi(?DbaApi $dbaApi): void
     {
-        $this->typeMapper = new PgsqlTypeMapper($dbaApi, array_filter($this->enumTypes));
+        $this->typeMapper = new PgsqlTypeMapper($dbaApi, $this->enumTypes);
     }
 
     /**
      * pdo_pgsql reports a column of an enum type with the name and oid of that type, so the type mapper learns its labels
-     * here. The oid finds the type of this column even when another schema has a type of the same name.
+     * here. The type mapper only knows the name, so an enum of the same name in another schema adds its labels.
      */
     private function detectEnumType(string $type, int $oid): void
     {
-        if (\array_key_exists($type, $this->enumTypes)) {
+        if (\array_key_exists($oid, $this->seenTypes)) {
             return;
         }
+        $this->seenTypes[$oid] = true;
 
         if (null === $this->enumStmt) {
             $this->enumStmt = $this->pdo->prepare(
@@ -119,9 +125,13 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector
         /** @var list<string> $labels */
         $labels = $this->enumStmt->fetchAll(PDO::FETCH_COLUMN);
 
-        $this->enumTypes[$type] = [] === $labels ? null : $labels;
-        if ([] !== $labels && $this->typeMapper instanceof PgsqlTypeMapper) {
-            $this->typeMapper->addEnumType($type, $labels);
+        if ([] === $labels) {
+            return;
+        }
+
+        $this->enumTypes[$type] = array_values(array_unique(array_merge($this->enumTypes[$type] ?? [], $labels)));
+        if ($this->typeMapper instanceof PgsqlTypeMapper) {
+            $this->typeMapper->addEnumType($type, $this->enumTypes[$type]);
         }
     }
 
