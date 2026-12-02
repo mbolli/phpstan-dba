@@ -142,7 +142,8 @@ final class QuerySimulation
         $queryString = rtrim($queryString, ';');
 
         // strip a trailing locking clause, e.g. FOR UPDATE, or PostgreSQL's FOR NO KEY UPDATE OF t SKIP LOCKED
-        $queryString = preg_replace('/\s+FOR\s+(UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)(\s+OF\s+\w+(\s*,\s*\w+)*)?\s*(SKIP\s+LOCKED|NOWAIT)?$/i', '', $queryString);
+        $table = '(?:"[^"]+"|\w+)(?:\.(?:"[^"]+"|\w+))?';
+        $queryString = preg_replace('/\s+FOR\s+(UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)(\s+OF\s+' . $table . '(\s*,\s*' . $table . ')*)?\s*(SKIP\s+LOCKED|NOWAIT)?$/i', '', $queryString);
 
         if (null === $queryString) {
             throw new ShouldNotHappenException('Could not strip trailing FOR UPDATE/SHARE from query');
