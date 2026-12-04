@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace staabm\PHPStanDba\QueryReflection;
 
+use PHPStan\Type\ArrayType;
 use PHPStan\Type\Constant\ConstantBooleanType;
 use PHPStan\Type\Constant\ConstantStringType;
 use PHPStan\Type\MixedType;
@@ -32,6 +33,11 @@ final class ParameterTypeValidation
             $given = $parameter->type;
             if (null === $accepted || $given instanceof MixedType) {
                 continue;
+            }
+
+            if ($viaExecute) {
+                // execute() cannot send an array
+                $accepted = TypeCombinator::remove($accepted, new ArrayType(new MixedType(), new MixedType()));
             }
 
             $false = new ConstantBooleanType(false);

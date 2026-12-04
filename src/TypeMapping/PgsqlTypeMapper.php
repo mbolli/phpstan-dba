@@ -6,7 +6,9 @@ namespace staabm\PHPStanDba\TypeMapping;
 
 use PHPStan\Php\PhpVersion;
 use PHPStan\ShouldNotHappenException;
+use PHPStan\Type\Accessory\AccessoryArrayListType;
 use PHPStan\Type\Accessory\AccessoryNumericStringType;
+use PHPStan\Type\ArrayType;
 use PHPStan\Type\BooleanType;
 use PHPStan\Type\Constant\ConstantIntegerType;
 use PHPStan\Type\Constant\ConstantStringType;
@@ -167,8 +169,10 @@ final class PgsqlTypeMapper implements TypeMapper
      *
      * @param string $category pg_type.typcategory
      * @param list<string> $enumLabels
+     * @param string|null $elementType pg_type.typname of the elements of an array type
+     * @param string|null $elementCategory pg_type.typcategory of the elements of an array type
      */
-    public static function mapParameterType(string $type, string $category, array $enumLabels = []): Type
+    public static function mapParameterType(string $type, string $category, array $enumLabels = [], ?string $elementType = null, ?string $elementCategory = null): Type
     {
         $numericString = new IntersectionType([new StringType(), new AccessoryNumericStringType()]);
 
@@ -190,6 +194,14 @@ final class PgsqlTypeMapper implements TypeMapper
             $accepted = new UnionType([new StringType(), new IntegerType(), new FloatType(), new BooleanType(), new ObjectType(\Stringable::class)]);
         } else {
             $accepted = new UnionType([new StringType(), new ObjectType(\Stringable::class)]);
+        }
+
+        if ('A' === $category && null !== $elementType && null !== $elementCategory) {
+            // a method that binds its values itself may encode a PHP list as an array literal, PDOStatement::execute() cannot
+            $accepted = TypeCombinator::union($accepted, TypeCombinator::intersect(
+                new ArrayType(new IntegerType(), self::mapParameterType($elementType, $elementCategory)),
+                new AccessoryArrayListType()
+            ));
         }
 
         return TypeCombinator::addNull($accepted);
