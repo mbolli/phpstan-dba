@@ -21,6 +21,7 @@ use PHPStan\ShouldNotHappenException;
 use PHPStan\Type\MixedType;
 use PHPStan\Type\ObjectType;
 use staabm\PHPStanDba\Extensions\DbSchemaResultCacheMetaExtension;
+use staabm\PHPStanDba\QueryReflection\ParameterTypeValidation;
 use staabm\PHPStanDba\QueryReflection\PlaceholderValidation;
 use staabm\PHPStanDba\QueryReflection\QueryReflection;
 use staabm\PHPStanDba\UnresolvableQueryException;
@@ -150,12 +151,21 @@ final class SyntaxErrorInPreparedStatementMethodRule implements Rule
         }
 
         $errors = [];
+        $typeErrors = [];
         try {
             foreach ($queryStrings as $queryString) {
                 $queryError = $queryReflection->validateQueryString($queryString);
                 if (null !== $queryError) {
                     $error = $queryError->asRuleMessage();
                     $errors[$error] = $error;
+                    continue;
+                }
+
+                $acceptedTypes = null === $parameters ? null : $queryReflection->getParameterTypes($queryString);
+                if (null !== $acceptedTypes) {
+                    foreach ((new ParameterTypeValidation())->checkParameterTypes($acceptedTypes, $parameters, false) as $error) {
+                        $typeErrors[$error] = $error;
+                    }
                 }
             }
 
@@ -170,6 +180,9 @@ final class SyntaxErrorInPreparedStatementMethodRule implements Rule
             $ruleErrors = [];
             foreach ($errors as $error) {
                 $ruleErrors[] = RuleErrorBuilder::message($error)->identifier('dba.syntaxError')->line($callLike->getStartLine())->build();
+            }
+            foreach ($typeErrors as $error) {
+                $ruleErrors[] = RuleErrorBuilder::message($error)->identifier('dba.parameterType')->line($callLike->getStartLine())->build();
             }
 
             return $ruleErrors;
