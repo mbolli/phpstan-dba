@@ -125,13 +125,14 @@ final class PdoPgSqlQueryReflector extends BasePdoQueryReflector implements Para
         }
 
         try {
-            /** @var list<array{oid: int, typname: string, typcategory: string}> $parameterTypes */
+            /** @var list<array{oid: int, typname: string, typcategory: string, elemname: string|null, elemcategory: string|null}> $parameterTypes */
             $parameterTypes = $this->pdo->query(
                 <<<'PSQL'
-                SELECT t.oid, t.typname, t.typcategory
+                SELECT t.oid, t.typname, t.typcategory, e.typname AS elemname, e.typcategory AS elemcategory
                 FROM pg_prepared_statements p
                 CROSS JOIN LATERAL unnest(p.parameter_types) WITH ORDINALITY AS u(type, position)
                 JOIN pg_type t ON t.oid = u.type
+                LEFT JOIN pg_type e ON e.oid = t.typelem AND t.typcategory = 'A'
                 WHERE p.name = 'phpstan_dba_stmt'
                 ORDER BY u.position
 PSQL
@@ -142,7 +143,9 @@ PSQL
                 $this->parameterTypes[$queryString][] = PgsqlTypeMapper::mapParameterType(
                     $type['typname'],
                     $type['typcategory'],
-                    'E' === $type['typcategory'] ? $this->enumLabels($type['oid']) : []
+                    'E' === $type['typcategory'] ? $this->enumLabels($type['oid']) : [],
+                    $type['elemname'],
+                    $type['elemcategory']
                 );
             }
 

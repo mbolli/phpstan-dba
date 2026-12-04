@@ -51,9 +51,10 @@ class PgsqlPreparedMethodParameterTypesRuleTest extends RuleTestCase
         QueryReflection::getRuntimeConfiguration()->preparePlaceholders(true);
 
         $this->analyse([__DIR__ . '/data/pgsql-prepared-method-parameter-types.php'], [
-            ['Query expects :id to be int|numeric-string|null, string given.', 14],
-            ['Query expects :date to be string|Stringable|null, DateTimeImmutable given.', 16],
-            ["Query expects :size to be 'large'|'medium'|'small'|null, 'huge'|'medium'|'small' given.", 18],
+            ['Query expects :id to be int|numeric-string|null, string given.', 15],
+            ['Query expects :date to be string|Stringable|null, DateTimeImmutable given.', 17],
+            ["Query expects :size to be 'large'|'medium'|'small'|null, 'huge'|'medium'|'small' given.", 19],
+            ['Query expects :ids to be list<int|numeric-string|null>|string|Stringable|null, list<string> given.', 21],
         ]);
     }
 }

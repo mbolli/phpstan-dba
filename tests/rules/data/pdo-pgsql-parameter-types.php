@@ -28,6 +28,9 @@ class Foo
 
         $stmt = $pdo->prepare('INSERT INTO ak (akid, eladaid, eadavk) VALUES (:id, :ada, :amount)');
         $stmt->execute(['id' => 1, 'ada' => 'none', 'amount' => '12.50']);
+
+        $stmt = $pdo->prepare('SELECT adaid FROM ada WHERE adaid = ANY(:ids)');
+        $stmt->execute(['ids' => [1, 2]]);
     }
 
     /**

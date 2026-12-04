@@ -54,6 +54,7 @@ class PgsqlParameterTypesRuleTest extends RuleTestCase
             ['Query expects :date to be string|Stringable|null, DateTimeImmutable given.', 24],
             ["Query expects :size to be 'large'|'medium'|'small'|null, 'huge'|'medium'|'small' given.", 27],
             ["Query expects :ada to be int|numeric-string|null, 'none' given.", 30],
+            ['Query expects :ids to be string|Stringable|null, array{1, 2} given.', 33],
         ]);
     }
 }
